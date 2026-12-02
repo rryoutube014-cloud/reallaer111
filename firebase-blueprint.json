@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "Public metadata and coordinator lock for an active or recently closed NIGHTFALL multiplayer game room.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "Unique uppercase 4-8 character alphanumeric room code."
+        },
+        "roomActive": {
+          "type": "boolean",
+          "description": "Whether the room is currently active."
+        },
+        "pinHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the room PIN for join verification without exposing raw PIN."
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "INACTIVE",
+            "LOBBY",
+            "ROLE_REVEAL",
+            "NIGHT",
+            "HUNTER_SHOT",
+            "DAY",
+            "VOTING",
+            "GAME_OVER"
+          ],
+          "description": "Current game phase."
+        },
+        "gameNumber": {
+          "type": "integer",
+          "description": "1-based game counter within this room."
+        },
+        "roundNumber": {
+          "type": "integer",
+          "description": "1-based round counter."
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Current player count in the room (1-13)."
+        },
+        "lowPlayerCloseAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when a lobby with <= 4 active participants automatically closes, or null."
+        },
+        "activeCoordinatorId": {
+          "type": "string",
+          "description": "Player ID of the connected client currently acting as state coordinator."
+        },
+        "coordinatorHeartbeatAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds of the latest coordinator heartbeat."
+        },
+        "updatedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the room document was last updated."
+        }
+      },
+      "required": [
+        "roomCode",
+        "roomActive",
+        "pinHash",
+        "phase",
+        "gameNumber",
+        "roundNumber",
+        "playerCount",
+        "activeCoordinatorId",
+        "coordinatorHeartbeatAt",
+        "updatedAt"
+      ]
+    },
+    "RoomEngineState": {
+      "title": "RoomEngineState",
+      "description": "Serialized authoritative game engine state for coordinator failover and transactions.",
+      "type": "object",
+      "properties": {
+        "stateJson": {
+          "type": "string",
+          "description": "JSON-serialized ServerRoomState."
+        },
+        "coordinatorId": {
+          "type": "string",
+          "description": "Player ID that persisted this revision."
+        },
+        "seq": {
+          "type": "integer",
+          "description": "Monotonically non-decreasing revision counter."
+        },
+        "updatedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds of last write."
+        }
+      },
+      "required": ["stateJson", "coordinatorId", "seq", "updatedAt"]
+    },
+    "PlayerView": {
+      "title": "PlayerView",
+      "description": "Strictly filtered per-player ClientGameView containing only that player's allowed secrets and chats.",
+      "type": "object",
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "description": "Target player ID matching document ID."
+        },
+        "viewJson": {
+          "type": "string",
+          "description": "JSON-serialized ClientGameView for this player."
+        },
+        "updatedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds of last projection update."
+        }
+      },
+      "required": ["playerId", "viewJson", "updatedAt"]
+    },
+    "RoomAction": {
+      "title": "RoomAction",
+      "description": "Queued player action intent processed in order by the room coordinator.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique action document ID."
+        },
+        "type": {
+          "type": "string",
+          "description": "Action name (start_game, night_action, vote, chat, etc.)."
+        },
+        "playerId": {
+          "type": "string",
+          "description": "Submitting player ID."
+        },
+        "sessionTokenHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the player's session token."
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "JSON-serialized action payload."
+        },
+        "processed": {
+          "type": "boolean",
+          "description": "False on creation; set to true once processed by coordinator."
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when created."
+        },
+        "processedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when marked processed."
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "playerId",
+        "sessionTokenHash",
+        "payloadJson",
+        "processed",
+        "createdAt"
+      ]
+    },
+    "GameHistoryRecord": {
+      "title": "GameHistoryRecord",
+      "description": "Immutable summary of a completed NIGHTFALL match.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique history record ID."
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "Room code where the match was played."
+        },
+        "gameNumber": {
+          "type": "integer",
+          "description": "Match number."
+        },
+        "endedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when match ended."
+        },
+        "summaryJson": {
+          "type": "string",
+          "description": "JSON-serialized GameResultSummary."
+        }
+      },
+      "required": ["id", "roomCode", "gameNumber", "endedAt", "summaryJson"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Public room metadata indexed by roomCode and pinHash."
+    },
+    "/rooms/{roomCode}/engine/{docId}": {
+      "schema": { "$ref": "#/entities/RoomEngineState" },
+      "description": "Serialized room state document (`state`)."
+    },
+    "/rooms/{roomCode}/playerViews/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerView" },
+      "description": "Per-player filtered game view (get-only, list denied)."
+    },
+    "/rooms/{roomCode}/actions/{actionId}": {
+      "schema": { "$ref": "#/entities/RoomAction" },
+      "description": "Player action queue for active rooms."
+    },
+    "/history/{gameId}": {
+      "schema": { "$ref": "#/entities/GameHistoryRecord" },
+      "description": "Immutable completed match summaries."
+    }
+  }
+}

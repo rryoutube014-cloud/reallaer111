@@ -1,0 +1,6 @@
+{
+  "name": "NIGHTFALL — The Village of Shadows",
+  "description": "Real-time multiplayer dark fantasy social deduction game for 7 to 12 players with secret roles, Vampire Mafia, Detective, Doctor, Spy, Eros, and Gambler.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

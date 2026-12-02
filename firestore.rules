@@ -1,0 +1,218 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.matches('^[A-Z0-9]{4,8}$');
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 80 && !id.matches('.*[/\\\\].*');
+    }
+
+    function isSha256Hex(val) {
+      return val is string && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function roomPath(roomCode) {
+      return /databases/$(database)/documents/rooms/$(roomCode);
+    }
+
+    function roomExists(roomCode) {
+      return exists(roomPath(roomCode));
+    }
+
+    function roomExistsAfter(roomCode) {
+      return existsAfter(roomPath(roomCode));
+    }
+
+    function isRoomActive(roomCode) {
+      return roomExists(roomCode) && get(roomPath(roomCode)).data.roomActive == true;
+    }
+
+    function isValidPhase(phase) {
+      return phase in [
+        'INACTIVE',
+        'LOBBY',
+        'ROLE_REVEAL',
+        'NIGHT',
+        'HUNTER_SHOT',
+        'DAY',
+        'VOTING',
+        'GAME_OVER'
+      ];
+    }
+
+    match /test/connection {
+      allow get: if request.method == 'get';
+      allow list, write: if false;
+    }
+
+    match /rooms/{roomCode} {
+      allow get: if isValidRoomCode(roomCode);
+      allow list: if request.query.limit <= 50;
+
+      allow create: if isValidRoomCode(roomCode)
+        && request.resource.data.keys().hasOnly([
+          'roomCode',
+          'roomActive',
+          'pinHash',
+          'phase',
+          'gameNumber',
+          'roundNumber',
+          'playerCount',
+          'lowPlayerCloseAt',
+          'activeCoordinatorId',
+          'coordinatorHeartbeatAt',
+          'updatedAt'
+        ])
+        && request.resource.data.roomCode == roomCode
+        && request.resource.data.roomActive == true
+        && isSha256Hex(request.resource.data.pinHash)
+        && request.resource.data.phase == 'LOBBY'
+        && request.resource.data.gameNumber is int
+        && request.resource.data.gameNumber >= 0
+        && request.resource.data.roundNumber is int
+        && request.resource.data.roundNumber >= 0
+        && request.resource.data.playerCount == 1
+        && (request.resource.data.lowPlayerCloseAt == null || request.resource.data.lowPlayerCloseAt is int)
+        && isValidId(request.resource.data.activeCoordinatorId)
+        && request.resource.data.coordinatorHeartbeatAt is int
+        && request.resource.data.updatedAt is int;
+
+      allow update: if isValidRoomCode(roomCode)
+        && request.resource.data.keys().hasOnly([
+          'roomCode',
+          'roomActive',
+          'pinHash',
+          'phase',
+          'gameNumber',
+          'roundNumber',
+          'playerCount',
+          'lowPlayerCloseAt',
+          'activeCoordinatorId',
+          'coordinatorHeartbeatAt',
+          'updatedAt'
+        ])
+        && request.resource.data.roomCode == resource.data.roomCode
+        && request.resource.data.roomActive is bool
+        && isSha256Hex(request.resource.data.pinHash)
+        && isValidPhase(request.resource.data.phase)
+        && request.resource.data.gameNumber is int
+        && request.resource.data.gameNumber >= resource.data.gameNumber
+        && request.resource.data.roundNumber is int
+        && request.resource.data.roundNumber >= 0
+        && request.resource.data.playerCount is int
+        && request.resource.data.playerCount >= 0
+        && request.resource.data.playerCount <= 13
+        && (request.resource.data.lowPlayerCloseAt == null || request.resource.data.lowPlayerCloseAt is int)
+        && isValidId(request.resource.data.activeCoordinatorId)
+        && request.resource.data.coordinatorHeartbeatAt is int
+        && request.resource.data.updatedAt is int;
+
+      allow delete: if false;
+
+      match /engine/{docId} {
+        allow get: if docId == 'state' && isValidRoomCode(roomCode) && roomExists(roomCode);
+        allow list: if false;
+
+        allow create: if docId == 'state'
+          && isValidRoomCode(roomCode)
+          && roomExistsAfter(roomCode)
+          && request.resource.data.keys().hasOnly(['stateJson', 'updatedAt', 'coordinatorId', 'seq'])
+          && isNonEmptyString(request.resource.data.stateJson, 2, 700000)
+          && isValidId(request.resource.data.coordinatorId)
+          && request.resource.data.updatedAt is int
+          && request.resource.data.seq is int
+          && request.resource.data.seq >= 1;
+
+        allow update: if docId == 'state'
+          && isValidRoomCode(roomCode)
+          && roomExistsAfter(roomCode)
+          && request.resource.data.keys().hasOnly(['stateJson', 'updatedAt', 'coordinatorId', 'seq'])
+          && isNonEmptyString(request.resource.data.stateJson, 2, 700000)
+          && isValidId(request.resource.data.coordinatorId)
+          && request.resource.data.updatedAt is int
+          && request.resource.data.seq is int
+          && request.resource.data.seq >= resource.data.seq;
+
+        allow delete: if false;
+      }
+
+      match /playerViews/{playerId} {
+        allow get: if isValidRoomCode(roomCode) && isValidId(playerId) && roomExists(roomCode);
+        allow list: if false;
+
+        allow create, update: if isValidRoomCode(roomCode)
+          && isValidId(playerId)
+          && roomExistsAfter(roomCode)
+          && request.resource.data.keys().hasOnly(['playerId', 'viewJson', 'updatedAt'])
+          && request.resource.data.playerId == playerId
+          && isNonEmptyString(request.resource.data.viewJson, 2, 400000)
+          && request.resource.data.updatedAt is int;
+
+        allow delete: if false;
+      }
+
+      match /actions/{actionId} {
+        allow get: if isValidRoomCode(roomCode) && isValidId(actionId) && roomExists(roomCode);
+        allow list: if isValidRoomCode(roomCode) && roomExists(roomCode) && request.query.limit <= 100;
+
+        allow create: if isValidRoomCode(roomCode)
+          && isValidId(actionId)
+          && isRoomActive(roomCode)
+          && request.resource.data.keys().hasOnly([
+            'id',
+            'type',
+            'playerId',
+            'sessionTokenHash',
+            'payloadJson',
+            'processed',
+            'createdAt'
+          ])
+          && request.resource.data.id == actionId
+          && isNonEmptyString(request.resource.data.type, 1, 40)
+          && isValidId(request.resource.data.playerId)
+          && isSha256Hex(request.resource.data.sessionTokenHash)
+          && request.resource.data.payloadJson is string
+          && request.resource.data.payloadJson.size() <= 8000
+          && request.resource.data.processed == false
+          && request.resource.data.createdAt is int;
+
+        allow update: if isValidRoomCode(roomCode)
+          && isValidId(actionId)
+          && roomExists(roomCode)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['processed', 'processedAt'])
+          && resource.data.processed == false
+          && request.resource.data.processed == true
+          && request.resource.data.processedAt is int;
+
+        allow delete: if false;
+      }
+    }
+
+    match /history/{gameId} {
+      allow get: if isValidId(gameId);
+      allow list: if request.query.limit <= 30;
+
+      allow create: if isValidId(gameId)
+        && request.resource.data.keys().hasOnly(['id', 'roomCode', 'gameNumber', 'endedAt', 'summaryJson'])
+        && request.resource.data.id == gameId
+        && isValidRoomCode(request.resource.data.roomCode)
+        && request.resource.data.gameNumber is int
+        && request.resource.data.gameNumber >= 1
+        && request.resource.data.endedAt is int
+        && isNonEmptyString(request.resource.data.summaryJson, 2, 50000);
+
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
